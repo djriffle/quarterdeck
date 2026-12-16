@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { goalPrompt, parseGoal } from '../hooks/makegoal'
+import { GOAL_SYSTEM, UNATTENDED_GOAL_SYSTEM, goalPrompt, parseGoal } from '../hooks/makegoal'
 
 const USAGE = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
 
@@ -26,12 +26,12 @@ const MESSAGES = [
 
 const DRAFT = 'Fig 2 rebuilt on all three seeds, passing the layout check with no collisions'
 
-type World = { fills: string[]; runs: string[]; prompts: string[]; toasts: string[]; settle: () => Promise<void> }
+type World = { fills: string[]; runs: string[]; prompts: string[]; systems: string[]; toasts: string[]; settle: () => Promise<void> }
 
 function world(on: any, opts: { sonnet?: unknown; messages?: unknown[] } = {}): World {
   mock.store(on)
   const clock = mock.clock(on)
-  const w: World = { fills: [], runs: [], prompts: [], toasts: [], settle: () => clock.settle() }
+  const w: World = { fills: [], runs: [], prompts: [], systems: [], toasts: [], settle: () => clock.settle() }
   on('command.register', () => ({ value: { command: 'make-goal' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.close', () => ({ value: undefined }))
@@ -41,8 +41,9 @@ function world(on: any, opts: { sonnet?: unknown; messages?: unknown[] } = {}): 
     return { value: undefined }
   })
   on('session.messages', () => ({ value: opts.messages ?? MESSAGES }))
-  on('model.complete', (_$: unknown, e: { model: string; prompt: string }) => {
+  on('model.complete', (_$: unknown, e: { model: string; prompt: string; system: string }) => {
     w.prompts.push(`${e.model}: ${e.prompt}`)
+    w.systems.push(e.system)
     return { value: opts.sonnet ?? { isAnswered: true, text: JSON.stringify({ goal: DRAFT }), usage: USAGE } }
   })
   on('command.run', (_$: unknown, e: { command: string; args: string }) => {
@@ -56,8 +57,8 @@ function world(on: any, opts: { sonnet?: unknown; messages?: unknown[] } = {}): 
   return w
 }
 
-async function openCard($: any, w: World, hint = '') {
-  await $.command.run({ command: 'make-goal', args: hint })
+async function openCard($: any, w: World, hint = '', command = 'make-goal') {
+  await $.command.run({ command, args: hint })
   const ui = await $.ui.mount(PANE)
   // The unawaited Sonnet draft lands a few real ticks after the open: wait for the draft or an error.
   for (let i = 0; i < 100 && !(await ui.find({ type: 'Text', text: new RegExp(`^(${DRAFT}|✗ .*)$`) })); i++) {
@@ -148,3 +149,26 @@ test('an empty session drafts nothing and says why', async ($, on) => {
   await ui.unmount()
 })
 
+
+test('/make-goal-tmux drafts with the unattended instructions and marks the card; Apply sets it the same way', async ($, on) => {
+  const w = world(on)
+  const ui = await openCard($, w, 'the overnight retrain', 'make-goal-tmux')
+  expect(w.systems).toEqual([UNATTENDED_GOAL_SYSTEM])
+  expect(w.prompts[0]).toContain('<hint>\nthe overnight retrain\n</hint>')
+  expect(await ui.find({ type: 'Text', text: /DRAFT · UNATTENDED/ })).toBeTruthy()
+  await ui.press({ key: 'makegoal-apply' })
+  await w.settle()
+  expect(w.runs).toContain(`goal ${DRAFT}`)
+  await ui.unmount()
+  // A plain /make-goal afterwards is back to the attended instructions.
+  const again = await openCard($, w)
+  expect(w.systems[1]).toBe(GOAL_SYSTEM)
+  expect(await again.find({ type: 'Text', text: /DRAFT · UNATTENDED/ })).toBeFalsy()
+  await again.unmount()
+})
+
+test('the unattended instructions rule out waiting on the person and ask for a morning summary', () => {
+  expect(UNATTENDED_GOAL_SYSTEM).toMatch(/nobody watching/)
+  expect(UNATTENDED_GOAL_SYSTEM).toMatch(/do not wait and do not guess/)
+  expect(UNATTENDED_GOAL_SYSTEM).toMatch(/morning summary/)
+})

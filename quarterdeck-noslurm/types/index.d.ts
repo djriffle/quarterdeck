@@ -24,8 +24,10 @@ export type WrapUpCard = {
 }
 
 // /make-goal card (hooks/makegoal.tsx).
+export type GoalMode = 'attended' | 'unattended'
 export type MakeGoalCard = {
   phase: 'closed' | 'drafting' | 'ready'
+  mode: GoalMode
   token: number
   current?: string
   hint?: string

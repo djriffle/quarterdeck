@@ -21,9 +21,14 @@ A skin for the Claude Code terminal UI:
 - `/toggle-git`: pause git and gh polling (e.g. in a folder that is not a repository, or has no GitHub remote, where every refresh would print an error); the HUD shows `⑂ git off` and the Git and Work tabs say polling is off; `/toggle-git` again resumes it
 - `/toggle-slurm` (quarterdeck only): pause squeue polling; the HUD shows `SLURM off` and the Slurm and Work tabs say polling is off instead of listing stale jobs; `/toggle-slurm` again resumes it
 - Shared polling: every open session reads one result per poll instead of running its own. `squeue` runs once for all sessions (every 20 s, or every 5 min after two failures in a row until one succeeds); GitHub PRs and issues and the worktree scan once per repository; local git status once per worktree. Results live in `~/.claude/mods-data/<mod>/shared/`
-- Folded tool rows, coloured Bash and diff cards
-- `/wrap-up` handoff and `/wind-down` resume prep
-- `/make-goal [hint]`: Sonnet reads the conversation and drafts one long-running `/goal`. A card shows the draft next to any goal already set; Apply sets it, Edit puts `/goal …` in the prompt to change first, Cancel changes nothing
+- `/transcript on|off`: folded rows for finished tool calls, coloured Bash and diff cards
+- `/note <text>` adds a note to this session's Notes tab; `/notes` opens it, and `/notes share` hands the notes to Claude
+- Notifications: a toast when a Slurm job leaves the queue (quarterdeck only) or a PR's checks, reviews or state change
+- `/wave`: a faint animated ASCII wave above the prompt; with it on, the lead ship carries the latest notification for one lap
+- `/wrap-up`: a card where Haiku lists the session's threads of work; keep or drop each, then Compact (fills `/compact` with what to keep), Handoff (Sonnet writes a handoff, clears the session and fills it into the fresh prompt) or Rename
+- `/wind-down [note]`: tells the agent in control to stop starting work, settle subagents, record running jobs and pending branches, and write a READ ON RESUME memory, ending with the resume command
+- `/make-goal [hint]`: Sonnet reads the conversation and drafts one long-running `/goal`. A card shows the draft next to any goal already set; Apply sets it (and the HUD shows it), Edit puts `/goal …` in the prompt to change first, Cancel changes nothing. A goal already set is given to Sonnet as context; the draft may refine or replace it
+- `/make-goal-tmux [hint]`: the same card, but the goal is drafted for an unattended run (overnight in tmux, nobody watching). It only covers work the agent can do and check alone, leaves out anything that needs you (approvals, merges, credentials, open choices), says to record blockers and open decisions for the morning instead of waiting or guessing, and counts a written morning summary as part of done
 
 ### Tabs
 

@@ -2,22 +2,24 @@
 // A card shows the draft next to the goal already set; Apply runs /goal, Edit fills /goal into
 // the prompt to change it first, Cancel changes nothing. A goal already set is shown to Sonnet
 // as context: the draft may refine it or replace it, and nothing changes until Apply.
+// /make-goal-tmux [hint]: the same card, but Sonnet drafts for an unattended run (overnight in
+// tmux, nobody watching): the goal must be reachable and checkable with no input from the person.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Goal, MakeGoalCard } from '../types'
+import type { Goal, GoalMode, MakeGoalCard } from '../types'
 import { transcriptText } from './wrapup'
 
 const PANE = 'makegoal'
-const TITLE = 'Make goal'
+const TITLES: Record<GoalMode, string> = { attended: 'Make goal', unattended: 'Make goal (unattended)' }
 const PANE_BG = 'rgb(20,20,20)'
 const SIGNAL = 'suggestion'
 const DIM = 'inactive'
 const INK = 'inverseText'
 
-const CLOSED: MakeGoalCard = { phase: 'closed', token: 0, isTruncated: false }
+const CLOSED: MakeGoalCard = { phase: 'closed', mode: 'attended', token: 0, isTruncated: false }
 
-const card = atom({ plugin: 'quarterdeck', key: 'makegoal-card' } as const, CLOSED, { shape: 'makegoal-card-1' })
+const card = atom({ plugin: 'quarterdeck', key: 'makegoal-card' } as const, CLOSED, { shape: 'makegoal-card-2' })
 // Owned by register.tsx (its /goal and ProposeGoal hooks); read here, and written once Apply's /goal ran.
 const goal = atom({ plugin: 'quarterdeck', key: 'goal' } as const, { tasks: {}, todos: [] } as Goal, { shape: 'goal-1' })
 
@@ -29,6 +31,21 @@ export const GOAL_SYSTEM = [
   'If a hint is given, let it steer which work the goal covers.',
   'Answer with JSON only, no prose and no code fence: {"goal": "..."}.',
 ].join('\n')
+
+export const UNATTENDED_GOAL_SYSTEM = [
+  'You read a Claude Code session transcript and write the one long-running goal for the /goal command of a session that will now run unattended: overnight in tmux, with nobody watching.',
+  'No one will answer a question, approve an action or review anything until morning, so the goal must be reachable by the agent alone.',
+  'Include only work the agent can do and verify with its own tools. Leave out anything that needs the person: approvals, merges, credentials, sign-off, or choices the transcript leaves open.',
+  'Make "done" checkable from evidence the agent can produce itself, such as tests passing, files written, jobs finished with their outputs on disk, or a branch pushed.',
+  'Say how to keep going without the person: when a step is blocked or a decision is still open, do not wait and do not guess; record it for the morning and carry on with the work that does not depend on it.',
+  'Done always includes a written morning summary: what finished, what is still running, and each blocker or open decision left for the person.',
+  'If a current goal is given, write the goal for where the conversation stands now. It may refine the current goal or replace it.',
+  'If a hint is given, let it steer which work the goal covers.',
+  'Keep it to one or two sentences, at most 350 characters, with no preamble.',
+  'Answer with JSON only, no prose and no code fence: {"goal": "..."}.',
+].join('\n')
+
+const SYSTEMS: Record<GoalMode, string> = { attended: GOAL_SYSTEM, unattended: UNATTENDED_GOAL_SYSTEM }
 
 // ---------- pure helpers (unit tested) ----------
 
@@ -82,23 +99,25 @@ async function draft($: EngineInterface, token: number) {
   if (!messages.some(m => m.role === 'user' && m.text.trim())) throw new Error('nothing said in this session yet; no goal to draft')
   const c = await read($, card)
   const { text, isTruncated } = transcriptText(messages)
-  const reply = await $.model.complete({ model: 'sonnet', system: GOAL_SYSTEM, prompt: goalPrompt(text, c.current, c.hint), maxTokens: 400, timeoutMs: 120_000 })
+  const reply = await $.model.complete({ model: 'sonnet', system: SYSTEMS[c.mode], prompt: goalPrompt(text, c.current, c.hint), maxTokens: 400, timeoutMs: 120_000 })
   if (!reply.isAnswered) throw new Error(`Sonnet drafted no goal: ${modelFailure(reply)}`)
   const condition = parseGoal(reply.text)
   await update($, card, x => (x.token === token ? { ...x, phase: 'ready' as const, draft: condition, isTruncated, error: undefined } : x))
 }
 
-export async function openCard($: EngineInterface, hint: string): Promise<string> {
+export async function openCard($: EngineInterface, hint: string, mode: GoalMode = 'attended'): Promise<string> {
   const token = (await read($, card)).token + 1
   const current = (await read($, goal)).condition
-  await update($, card, () => ({ ...CLOSED, phase: 'drafting' as const, token, current, hint: hint || undefined }))
-  const opened = await $.ui.open({ id: PANE, title: TITLE, backgroundColor: PANE_BG, focus: true, closeOnEscape: true })
+  await update($, card, () => ({ ...CLOSED, phase: 'drafting' as const, mode, token, current, hint: hint || undefined }))
+  const opened = await $.ui.open({ id: PANE, title: TITLES[mode], backgroundColor: PANE_BG, focus: true, closeOnEscape: true })
   if (!opened.isPlaced) {
     await update($, card, c => ({ ...c, phase: 'closed' as const }))
     return `Make-goal card not placed: ${opened.reason}`
   }
   void draft($, token).catch(err => fail($, token, err))
-  return 'Make-goal card opened: Sonnet is drafting a goal from the session.'
+  return mode === 'unattended'
+    ? 'Make-goal card opened: Sonnet is drafting an unattended (overnight) goal from the session.'
+    : 'Make-goal card opened: Sonnet is drafting a goal from the session.'
 }
 
 async function closeCard($: EngineInterface) {
@@ -146,10 +165,16 @@ export const registerMakeGoal = (on: Parameters<Register>[0]) => {
       description: 'Draft a long-running /goal from this conversation, then apply, edit or cancel it',
       argumentHint: '[what the goal should focus on]',
     })
+    await $.command.register({
+      name: 'make-goal-tmux',
+      description: 'Draft a /goal for an unattended overnight run (no input needed from you), then apply, edit or cancel it',
+      argumentHint: '[what the goal should focus on]',
+    })
     return started
   })
 
-  on('command.run', { command: 'make-goal' }, async ($, e) => ({ text: await openCard($, e.args.trim()) }))
+  on('command.run', { command: 'make-goal' }, async ($, e) => ({ text: await openCard($, e.args.trim(), 'attended') }))
+  on('command.run', { command: 'make-goal-tmux' }, async ($, e) => ({ text: await openCard($, e.args.trim(), 'unattended') }))
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
@@ -169,7 +194,7 @@ export const registerMakeGoal = (on: Parameters<Register>[0]) => {
         {header('CURRENT')}
         {c.current ? <Text key="makegoal-current">{c.current}</Text> : <Text key="makegoal-current" color={DIM}>no /goal set</Text>}
         <Text> </Text>
-        {header('DRAFT', draftNote)}
+        {header(c.mode === 'unattended' ? 'DRAFT · UNATTENDED' : 'DRAFT', draftNote)}
         {c.hint && <Text color={DIM}>hint: {c.hint}</Text>}
         {c.draft && <Text key="makegoal-draft">{c.draft}</Text>}
         <Text> </Text>
