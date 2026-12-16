@@ -8,6 +8,7 @@ import { registerFileTree } from './filetree'
 import { registerNotes } from './notes'
 import { registerWorkPanel, toggleTabs } from './workpanel'
 import { registerWindDown } from './winddown'
+import { registerMakeGoal } from './makegoal'
 import { registerWave, waveRows } from './wave'
 import { registerNotify } from './notify'
 import { registerWaiting, waitingBox } from './waiting'
@@ -70,6 +71,7 @@ export const register: Register = (on, options) => {
   registerNotes(on)
   registerWorkPanel(on, options)
   registerWindDown(on)
+  registerMakeGoal(on)
   registerWave(on)
   registerNotify(on)
   registerWaiting(on)

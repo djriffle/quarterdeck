@@ -23,6 +23,7 @@ A skin for the Claude Code terminal UI:
 - Shared polling: every open session reads one result per poll instead of running its own. `squeue` runs once for all sessions (every 20 s, or every 5 min after two failures in a row until one succeeds); GitHub PRs and issues and the worktree scan once per repository; local git status once per worktree. Results live in `~/.claude/mods-data/<mod>/shared/`
 - Folded tool rows, coloured Bash and diff cards
 - `/wrap-up` handoff and `/wind-down` resume prep
+- `/make-goal [hint]`: Sonnet reads the conversation and drafts one long-running `/goal`. A card shows the draft next to any goal already set; Apply sets it, Edit puts `/goal …` in the prompt to change first, Cancel changes nothing
 
 ### Tabs
 
