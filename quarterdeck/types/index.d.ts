@@ -23,6 +23,19 @@ export type WrapUpCard = {
   error?: string
 }
 
+// /make-goal card (hooks/makegoal.tsx).
+export type GoalMode = 'attended' | 'unattended'
+export type MakeGoalCard = {
+  phase: 'closed' | 'drafting' | 'ready'
+  mode: GoalMode
+  token: number
+  current?: string
+  hint?: string
+  draft?: string
+  isTruncated: boolean
+  error?: string
+}
+
 // Files pane (hooks/filetree.tsx).
 export type FileHunk = { oldStart: number; newStart: number; lines: string[]; cut: number; tool: string; agent: boolean }
 export type FileEntry = {
@@ -157,6 +170,7 @@ declare module 'claude-code' {
       model: string
       session: Shaped<SessionName>
       'wrapup-card': Shaped<WrapUpCard>
+      'makegoal-card': Shaped<MakeGoalCard>
       'files-log': Shaped<FileLog>
       'files-view': Shaped<FileView>
       'files-folded': Shaped<Record<string, true>>
